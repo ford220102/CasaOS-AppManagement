@@ -5,7 +5,6 @@ package docker
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -45,15 +44,20 @@ func CompareDigest(imageName string, repoDigests []string) (bool, error) {
 		return false, err
 	}
 
-	for _, dig := range repoDigests {
-		localDigest := strings.Split(dig, "@")[1]
+	return matchesRepoDigest(digest, repoDigests), nil
+}
 
-		if localDigest == digest {
-			return true, nil
+func matchesRepoDigest(digest string, repoDigests []string) bool {
+	if digest == "" {
+		return false
+	}
+	for _, dig := range repoDigests {
+		name, localDigest, ok := strings.Cut(dig, "@")
+		if ok && name != "" && localDigest == digest {
+			return true
 		}
 	}
-
-	return false, nil
+	return false
 }
 
 // TransformAuth from a base64 encoded json object to base64 encoded string
@@ -76,7 +80,10 @@ func GetDigest(url string, token string) (string, error) {
 		return "", errors.New("could not fetch token")
 	}
 
-	req, _ := http.NewRequest(http.MethodHead, url, nil)
+	req, err := http.NewRequest(http.MethodHead, url, nil)
+	if err != nil {
+		return "", fmt.Errorf("create registry HEAD request: %w", err)
+	}
 	addDefaultHeaders(&req.Header, token)
 
 	res, err := httpClient().Do(req)
@@ -101,8 +108,10 @@ func GetManifest(ctx context.Context, imageName string) (interface{}, string, er
 		return nil, "", err
 	}
 
-	req, _ := http.NewRequest(http.MethodGet, url, nil)
-	req = req.WithContext(ctx)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, "", fmt.Errorf("create registry GET request: %w", err)
+	}
 	addDefaultHeaders(&req.Header, token)
 
 	res, err := httpClient().Do(req)
@@ -171,7 +180,7 @@ func tokenAndURL(imageName string) (string, string, error) {
 }
 
 func httpClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{
+	return &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{
 		DialContext: (&net.Dialer{
 			Timeout:   30 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -182,7 +191,6 @@ func httpClient() *http.Client {
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          100,
 		Proxy:                 http.ProxyFromEnvironment,
-		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true}, // nolint:gosec
 		TLSHandshakeTimeout:   10 * time.Second,
 	}}
 }
