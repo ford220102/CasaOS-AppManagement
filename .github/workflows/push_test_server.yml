@@ -63,13 +63,18 @@ jobs:
       - name: ping host
         shell: bash
         run: |
-          count=10
-          while ! ping -c 1 10.147.18.11 ; do
-            echo "waiting..." ;
-            sleep 1 ;
-            let count=count-1
+          for attempt in {1..10}; do
+            if ping -c 1 -W 2 10.147.18.11; then
+              echo "ping success"
+              exit 0
+            fi
+            echo "waiting (attempt $attempt/10)..."
+            if [[ "$attempt" -lt 10 ]]; then
+              sleep 1
+            fi
           done
-          echo "ping success"
+          echo "Target host unreachable after 10 attempts" >&2
+          exit 1
 
       - name: copy tar to target host
         shell: bash
